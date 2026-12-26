@@ -52,6 +52,27 @@ void test_cold_weather_request_reaches_dispatch_and_deficit() {
     assert(fabsf(deficit - 1370.0f) < 0.01f);
   }
 }
+void test_hydronic_correction_can_select_a_better_compressor_level() {
+  assert(thermal_correction_scale(1980.0f, 2000.0f) == 1.0f);
+  assert(thermal_correction_scale(1600.0f, 2000.0f) == 0.8f);
+  assert(thermal_correction_scale(2400.0f, 2000.0f) == 1.2f);
+  assert(thermal_correction_scale(1800.0f, 2000.0f) == 0.9f);
+  assert(thermal_correction_scale(2200.0f, 2000.0f) == 1.1f);
+  assert(thermal_correction_scale(1000.0f, 2000.0f) == 0.8f);
+  assert(thermal_correction_scale(NAN, 2000.0f) == 1.0f);
+  assert(thermal_correction_scale(2000.0f, 0.0f) == 1.0f);
+
+  auto in = input();
+  in.requested_w = 2400.0f;
+  auto dispatch_tuning = tuning();
+  const auto uncorrected = decide_dispatch(in, dispatch_tuning, {});
+  assert(uncorrected.output_valid && uncorrected.hp1_level == 2);
+
+  dispatch_tuning.thermal_scale = thermal_correction_scale(1600.0f, 2000.0f);
+  const auto corrected = decide_dispatch(in, dispatch_tuning, {});
+  assert(corrected.output_valid && corrected.hp1_level == 3 && corrected.expected_w == 2400.0f);
+  assert(in.hp1.levels[corrected.hp1_level].electrical_w == 300.0f);
+}
 void expect_safe(const DispatchDecision& out, const DispatchInput& in, const DispatchTuning& cfg) {
   assert(out.hp1_level >= 0 && out.hp1_level <= kMaxLevel && out.hp2_level >= 0 && out.hp2_level <= kMaxLevel);
   assert((in.duo || out.hp2_level == 0) && out.owner_hp == owner(out.hp1_level, out.hp2_level));
@@ -1271,6 +1292,7 @@ void test_voluntary_stop_needs_a_comparable_proposed_owner() {
 }  // namespace
 int main() {
   test_cold_weather_request_reaches_dispatch_and_deficit();
+  test_hydronic_correction_can_select_a_better_compressor_level();
   test_extension_uses_only_active_units();
   test_actuator_hold_constrains_owner_swap();
   test_feedback_hold_prefers_upshift_before_starting_peer();
